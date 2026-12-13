@@ -2,7 +2,7 @@ import type { RcFile } from './interface';
 
 interface InternalDataTransferItem extends DataTransferItem {
   isFile: boolean;
-  file: (cd: (file: RcFile & { webkitRelativePath?: string }) => void) => void;
+  file: (onSuccess: (file: RcFile) => void, onError: () => void) => void;
   createReader: () => any;
   fullPath: string;
   isDirectory: boolean;
@@ -21,11 +21,11 @@ const traverseFileTree = async (files: InternalDataTransferItem[], isAccepted) =
     const entries = [];
 
     while (true) {
-      const results = await new Promise<InternalDataTransferItem[]>((resolve) => {
+      const results = await new Promise<InternalDataTransferItem[]>(resolve => {
         dirReader.readEntries(resolve, () => resolve([]));
       });
       const n = results.length;
-      
+
       if (!n) {
         break;
       }
@@ -38,29 +38,32 @@ const traverseFileTree = async (files: InternalDataTransferItem[], isAccepted) =
   }
 
   async function readFile(item: InternalDataTransferItem) {
-    return new Promise<RcFile & { webkitRelativePath?: string }>(reslove => {
-      item.file(file => {
-        if (isAccepted(file)) {
-          // https://github.com/ant-design/ant-design/issues/16426
-          if (item.fullPath && !file.webkitRelativePath) {
-            Object.defineProperties(file, {
-              webkitRelativePath: {
-                writable: true,
-              },
-            });
-            // eslint-disable-next-line no-param-reassign
-            (file as any).webkitRelativePath = item.fullPath.replace(/^\//, '');
-            Object.defineProperties(file, {
-              webkitRelativePath: {
-                writable: false,
-              },
-            });
+    return new Promise<RcFile | null>(resolve => {
+      item.file(
+        file => {
+          if (isAccepted(file)) {
+            // https://github.com/ant-design/ant-design/issues/16426
+            if (item.fullPath && !file.webkitRelativePath) {
+              Object.defineProperties(file, {
+                webkitRelativePath: {
+                  writable: true,
+                },
+              });
+              // eslint-disable-next-line no-param-reassign
+              (file as any).webkitRelativePath = item.fullPath.replace(/^\//, '');
+              Object.defineProperties(file, {
+                webkitRelativePath: {
+                  writable: false,
+                },
+              });
+            }
+            resolve(file);
+          } else {
+            resolve(null);
           }
-          reslove(file);
-        } else {
-          reslove(null);
-        }
-      });
+        },
+        () => resolve(null),
+      );
     });
   }
 
