@@ -1378,7 +1378,7 @@ describe('uploader', () => {
     expect(container.querySelector('.bamboo-input')).toBeTruthy();
 
     expect(container.querySelector('.bamboo-input')).toHaveStyle({
-      color: 'red',
+      color: 'rgb(255, 0, 0)',
     });
     expect(container.querySelector('input')).toHaveStyle({
       display: 'none',
