@@ -966,6 +966,24 @@ describe('uploader', () => {
     );
 
     test(
+      'matches MIME accept tokens without case sensitivity',
+      'IMAGE/PNG, TeXt/*',
+      [
+        { name: 'image.png', type: 'image/png' },
+        { name: 'note.txt', type: 'text/plain' },
+        { name: 'other.pdf', type: 'application/pdf' },
+      ],
+      2,
+    );
+
+    test(
+      'trims an all-files wildcard in a comma-separated accept list',
+      '.png, */* ',
+      [{ name: 'note.txt', type: 'text/plain' }],
+      1,
+    );
+
+    test(
       'support .png',
       '.png',
       [
