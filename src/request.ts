@@ -85,13 +85,15 @@ export default function upload(option: UploadRequestOption) {
 
   const headers = option.headers || {};
 
-  // when set headers['X-Requested-With'] = null , can close default XHR header
+  const headerNames = Object.keys(headers);
+
+  // An explicit value overrides the default, and null disables it.
   // see https://github.com/react-component/upload/issues/33
-  if (headers['X-Requested-With'] !== null) {
+  if (!headerNames.some(name => name.toLowerCase() === 'x-requested-with')) {
     xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
   }
 
-  Object.keys(headers).forEach(h => {
+  headerNames.forEach(h => {
     if (headers[h] !== null) {
       xhr.setRequestHeader(h, headers[h]);
     }
