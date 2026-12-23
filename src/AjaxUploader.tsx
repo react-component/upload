@@ -296,15 +296,14 @@ class AjaxUploader extends Component<UploadProps> {
       },
     };
     const isCurrent = () => this.reqs[uid] === pending;
-    let starting = true;
+    let settled = false;
+    let notificationErrors: unknown[] | undefined = [];
     const notify = (callback: () => void) => {
       try {
         callback();
       } catch (error) {
-        // A synchronous notification failure is not an adapter failure.
-        if (starting && isCurrent()) {
-          delete this.reqs[uid];
-        }
+        // The adapter may handle this exception and still return a live request.
+        notificationErrors?.push(error);
         throw error;
       }
     };
@@ -323,12 +322,14 @@ class AjaxUploader extends Component<UploadProps> {
         }
       },
       onSuccess: (ret: any, xhr: XMLHttpRequest) => {
+        settled = true;
         if (isCurrent()) {
           delete this.reqs[uid];
           this.props.onSuccess?.(ret, parsedFile, xhr);
         }
       },
       onError: (err: UploadRequestError, ret: any) => {
+        settled = true;
         if (isCurrent()) {
           delete this.reqs[uid];
           this.props.onError?.(err, ret, parsedFile);
@@ -348,12 +349,16 @@ class AjaxUploader extends Component<UploadProps> {
       if (!isCurrent()) {
         throw error;
       }
+      if (notificationErrors.includes(error)) {
+        delete this.reqs[uid];
+        throw error;
+      }
       requestOption.onError(error instanceof Error ? error : new Error(String(error)), undefined);
       return;
     } finally {
-      starting = false;
+      notificationErrors = undefined;
     }
-    if (handle && handle.abort) {
+    if (!settled && handle && handle.abort) {
       pending.abort = () => {
         try {
           handle.abort();
@@ -363,7 +368,9 @@ class AjaxUploader extends Component<UploadProps> {
             return;
           }
           // The transfer may still be running. Keep the handle available for another abort.
-          this.reqs[uid] ??= pending;
+          if (!settled) {
+            this.reqs[uid] ??= pending;
+          }
           throw error;
         }
       };

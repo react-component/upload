@@ -352,6 +352,51 @@ describe('uploader', () => {
       await waitFor(() => expect(abort).toHaveBeenCalledTimes(1));
     });
 
+    it('tracks the handle when an adapter catches a progress exception', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['a'], 'progress.txt'), { uid: 'progress' });
+      const error = new Error('progress failed');
+      const onError = jest.fn();
+      const abort = jest.fn();
+      const send = jest.fn(({ onProgress }) => {
+        expect(() => onProgress({ percent: 0 })).toThrow(error);
+        return { abort };
+      });
+      render(
+        <Upload
+          ref={ref}
+          customRequest={send}
+          onError={onError}
+          onProgress={() => {
+            throw error;
+          }}
+        />,
+      );
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      ref.current.abort(file);
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('allows retry if abort reports completion before throwing', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['a'], 'done.txt'), { uid: 'done' });
+      const error = new Error('cleanup failed');
+      const send = jest.fn().mockImplementationOnce(({ onError }) => ({
+        abort() {
+          onError(new Error('cancelled'));
+          throw error;
+        },
+      }));
+      render(<Upload ref={ref} customRequest={send} />);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      expect(() => ref.current.abort(file)).toThrow(error);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+
     it('keeps the handle and blocks retry when abort throws', async () => {
       const ref = React.createRef<Upload>();
       const file = Object.assign(new File(['a'], 'cancel.txt'), { uid: 'active' });
