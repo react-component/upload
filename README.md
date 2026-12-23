@@ -102,6 +102,15 @@ Then open `http://localhost:8000`.
 | `abort` | `(file: RcFile) => void` | Abort an active upload.              |
 | `retry` | `(file: RcFile) => void` | Retry an upload for a specific file. |
 
+### Custom request lifecycle
+
+Call `onSuccess` or `onError` when the request finishes, even if `customRequest` returns nothing.
+While the request is pending, `retry(file)` skips that file to prevent overlapping uploads.
+
+Return an object with an `abort()` method that stops the underlying transfer.
+Upload ignores late callbacks after cancellation. If another system manages the transfer
+and you return no handle, stop it there before calling `abort(file)` to clear the pending request.
+
 ## Development
 
 ```bash
