@@ -382,6 +382,9 @@ class AjaxUploader extends Component<UploadProps> {
 
   retry = (originFile: RcFile) => {
     const { uid } = originFile;
+    if (this.reqs[uid]) {
+      return;
+    }
     this.processFile(originFile, [originFile])
       .then(fileInfo => {
         if (this.reqs[uid]) {

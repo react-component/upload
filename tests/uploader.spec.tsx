@@ -291,6 +291,30 @@ describe('uploader', () => {
       await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     });
 
+    it('ignores retry during upload even if the original finishes before processing would resume', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['data'], 'during.txt'), { uid: 'during' });
+      let resume: () => void;
+      const pending = new Promise<void>(resolve => {
+        resume = resolve;
+      });
+      const beforeUpload = jest.fn().mockReturnValueOnce(true).mockReturnValue(pending);
+      const send = jest.fn();
+      render(<Upload ref={ref} beforeUpload={beforeUpload} customRequest={send} />);
+
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      ref.current.retry(file);
+      send.mock.calls[0][0].onSuccess({});
+      resume();
+      await sleep(0);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(beforeUpload).toHaveBeenCalledTimes(1);
+
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+
     it('ignores old callbacks without losing the new abort handle', async () => {
       const ref = React.createRef<Upload>();
       const file = Object.assign(new File(['data'], 'again.txt'), { uid: 'again' });
