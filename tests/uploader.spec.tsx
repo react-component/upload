@@ -352,6 +352,28 @@ describe('uploader', () => {
       await waitFor(() => expect(abort).toHaveBeenCalledTimes(1));
     });
 
+    it('keeps the handle and blocks retry when abort throws', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['a'], 'cancel.txt'), { uid: 'active' });
+      const error = new Error('could not stop');
+      const abort = jest.fn().mockImplementationOnce(() => {
+        throw error;
+      });
+      const send = jest.fn().mockReturnValue({ abort });
+      render(<Upload ref={ref} customRequest={send} />);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      expect(() => ref.current.abort(file)).toThrow(error);
+
+      ref.current.retry(file);
+      await sleep(0);
+      expect(send).toHaveBeenCalledTimes(1);
+      ref.current.abort(file);
+      expect(abort).toHaveBeenCalledTimes(2);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+
     it.each(['start', 'progress', 'abort'])(
       'reports a throwing %s callback separately and continues the batch',
       async phase => {
@@ -383,7 +405,7 @@ describe('uploader', () => {
               customRequest={({ file, onProgress, onSuccess: complete }) => {
                 if (file === files[0]) {
                   onProgress({ percent: 0 });
-                  return { abort: fail };
+                  return { abort: jest.fn().mockImplementationOnce(fail) };
                 }
                 complete({});
               }}

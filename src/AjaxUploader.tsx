@@ -22,6 +22,14 @@ interface ParsedFileInfo {
   parsedFile: RcFile;
 }
 
+function reportException(error: unknown) {
+  if (typeof window.reportError === 'function') {
+    window.reportError(error);
+  } else {
+    console.error(error);
+  }
+}
+
 class AjaxUploader extends Component<UploadProps> {
   state = { uid: getUid() };
 
@@ -269,11 +277,7 @@ class AjaxUploader extends Component<UploadProps> {
       this.startRequest(file);
     } catch (error) {
       // One file's callback or abort error must not interrupt the rest of the batch.
-      if (typeof window.reportError === 'function') {
-        window.reportError(error);
-      } else {
-        console.error(error);
-      }
+      reportException(error);
     }
   }
 
@@ -350,10 +354,21 @@ class AjaxUploader extends Component<UploadProps> {
       starting = false;
     }
     if (handle && handle.abort) {
+      pending.abort = () => {
+        try {
+          handle.abort();
+        } catch (error) {
+          if (!this._isMounted) {
+            reportException(error);
+            return;
+          }
+          // The transfer may still be running. Keep the handle available for another abort.
+          this.reqs[uid] ??= pending;
+          throw error;
+        }
+      };
       if (cancelled) {
-        handle.abort();
-      } else {
-        pending.abort = () => handle.abort();
+        pending.abort();
       }
     }
   }
