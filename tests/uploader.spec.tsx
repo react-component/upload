@@ -277,6 +277,51 @@ describe('uploader', () => {
       expect(abort).not.toHaveBeenCalled();
     });
 
+    it('keeps a void custom request pending until its callback fires', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['data'], 'pending.txt'), { uid: 'pending' });
+      const send = jest.fn();
+      render(<Upload ref={ref} customRequest={send} />);
+
+      ref.current.retry(file);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      send.mock.calls[0][0].onError(new Error('retry'));
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+
+    it('does not let an old completion remove a newer abort handle', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['data'], 'again.txt'), { uid: 'again' });
+      const abort = jest.fn();
+      const send = jest.fn().mockReturnValueOnce(undefined).mockReturnValue({ abort });
+      render(<Upload ref={ref} customRequest={send} />);
+
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      ref.current.abort(file);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+      send.mock.calls[0][0].onSuccess({});
+      ref.current.abort(file);
+      expect(abort).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows a retry when the previous custom request threw', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['data'], 'throw.txt'), { uid: 'throw' });
+      const send = jest.fn().mockImplementationOnce(() => {
+        throw new Error('unable to start');
+      });
+      render(<Upload ref={ref} customRequest={send} />);
+
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+
     it('does not abort a synchronously completed upload on unmount', async () => {
       const onSuccess = jest.fn();
       const abort = jest.fn();

@@ -271,10 +271,12 @@ class AjaxUploader extends Component<UploadProps> {
 
     const request = customRequest || defaultRequest;
 
-    let finished = false;
+    // Track each attempt even when customRequest does not return an abort handle.
+    const pending: { abort?: () => void } = {};
     const finish = () => {
-      finished = true;
-      delete this.reqs[uid];
+      if (this.reqs[uid] === pending) {
+        delete this.reqs[uid];
+      }
     };
 
     const requestOption = {
@@ -302,10 +304,15 @@ class AjaxUploader extends Component<UploadProps> {
     };
 
     onStart(origin);
-    const handle = request(requestOption, { defaultRequest });
-    // A custom request can complete before it returns its abort handle.
-    if (!finished) {
-      this.reqs[uid] = handle;
+    this.reqs[uid] = pending;
+    try {
+      const handle = request(requestOption, { defaultRequest });
+      if (handle && handle.abort) {
+        pending.abort = () => handle.abort();
+      }
+    } catch (error) {
+      finish();
+      throw error;
     }
   }
 
