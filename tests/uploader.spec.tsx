@@ -1,5 +1,5 @@
 import { resetWarned } from '@rc-component/util';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import sinon from 'sinon';
 import { format } from 'util';
@@ -251,6 +251,288 @@ describe('uploader', () => {
       setTimeout(() => {
         requests[0].respond(400, {}, `error 400`);
       }, 100);
+    });
+
+    it('can retry after a custom request reports an error synchronously', async () => {
+      const ref = React.createRef<Upload>();
+      const onError = jest.fn();
+      const abort = jest.fn();
+      const { container } = render(
+        <Upload
+          ref={ref}
+          onError={onError}
+          customRequest={({ onError: fail }) => {
+            fail(new Error('upload failed'));
+            return { abort };
+          }}
+        />,
+      );
+      fireEvent.change(container.querySelector('input'), {
+        target: { files: [new File(['data'], 'retry.txt')] },
+      });
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+
+      ref.current.retry(onError.mock.calls[0][2]);
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(2));
+      expect(abort).not.toHaveBeenCalled();
+    });
+
+    it('keeps a void custom request pending until its callback fires', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['data'], 'pending.txt'), { uid: 'pending' });
+      const send = jest.fn();
+      render(<Upload ref={ref} customRequest={send} />);
+
+      ref.current.retry(file);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      send.mock.calls[0][0].onError(new Error('retry'));
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+
+    it('ignores retry during upload even if the original finishes before processing would resume', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['data'], 'during.txt'), { uid: 'during' });
+      let resume: () => void;
+      const pending = new Promise<void>(resolve => {
+        resume = resolve;
+      });
+      const beforeUpload = jest.fn().mockReturnValueOnce(true).mockReturnValue(pending);
+      const send = jest.fn();
+      render(<Upload ref={ref} beforeUpload={beforeUpload} customRequest={send} />);
+
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      ref.current.retry(file);
+      send.mock.calls[0][0].onSuccess({});
+      resume();
+      await sleep(0);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(beforeUpload).toHaveBeenCalledTimes(1);
+
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+
+    it('ignores old callbacks without losing the new abort handle', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['data'], 'again.txt'), { uid: 'again' });
+      const abort = jest.fn();
+      const notify = jest.fn();
+      const send = jest.fn().mockReturnValueOnce(undefined).mockReturnValue({ abort });
+      render(
+        <Upload
+          ref={ref}
+          customRequest={send}
+          onProgress={notify}
+          onError={notify}
+          onSuccess={notify}
+        />,
+      );
+
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      ref.current.abort(file);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+      const old = send.mock.calls[0][0];
+      old.onProgress({ percent: 90 });
+      old.onSuccess({});
+      old.onError(new Error('late'));
+      expect(notify).not.toHaveBeenCalled();
+      ref.current.abort(file);
+      expect(abort).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start a request cancelled in onStart', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['data'], 'start.txt'), { uid: 'start' });
+      const send = jest.fn();
+      const onStart = jest.fn(() => ref.current.abort(file));
+      render(<Upload ref={ref} onStart={onStart} customRequest={send} />);
+
+      ref.current.retry(file);
+      await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it.each(['abort', 'unmount'])('handles %s during synchronous progress', async action => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['data'], 'cancel.txt'), { uid: 'cancel' });
+      const abort = jest.fn();
+      const { unmount } = render(
+        <Upload
+          ref={ref}
+          onProgress={() => (action === 'abort' ? ref.current.abort(file) : unmount())}
+          customRequest={({ onProgress }) => {
+            onProgress({ percent: 0 });
+            return { abort };
+          }}
+        />,
+      );
+
+      ref.current.retry(file);
+      await waitFor(() => expect(abort).toHaveBeenCalledTimes(1));
+    });
+
+    it('tracks the handle when an adapter catches a progress exception', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['a'], 'progress.txt'), { uid: 'progress' });
+      const error = new Error('progress failed');
+      const onError = jest.fn();
+      const abort = jest.fn();
+      const send = jest.fn(({ onProgress }) => {
+        expect(() => onProgress({ percent: 0 })).toThrow(error);
+        return { abort };
+      });
+      render(
+        <Upload
+          ref={ref}
+          customRequest={send}
+          onError={onError}
+          onProgress={() => {
+            throw error;
+          }}
+        />,
+      );
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      ref.current.abort(file);
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('allows retry if abort reports completion before throwing', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['a'], 'done.txt'), { uid: 'done' });
+      const error = new Error('cleanup failed');
+      const send = jest.fn().mockImplementationOnce(({ onError }) => ({
+        abort() {
+          onError(new Error('cancelled'));
+          throw error;
+        },
+      }));
+      render(<Upload ref={ref} customRequest={send} />);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      expect(() => ref.current.abort(file)).toThrow(error);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+
+    it('keeps the handle and blocks retry when abort throws', async () => {
+      const ref = React.createRef<Upload>();
+      const file = Object.assign(new File(['a'], 'cancel.txt'), { uid: 'active' });
+      const error = new Error('could not stop');
+      const abort = jest.fn().mockImplementationOnce(() => {
+        throw error;
+      });
+      const send = jest.fn().mockReturnValue({ abort });
+      render(<Upload ref={ref} customRequest={send} />);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      expect(() => ref.current.abort(file)).toThrow(error);
+
+      ref.current.retry(file);
+      await sleep(0);
+      expect(send).toHaveBeenCalledTimes(1);
+      ref.current.abort(file);
+      expect(abort).toHaveBeenCalledTimes(2);
+      ref.current.retry(file);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+
+    it.each(['start', 'progress', 'abort'])(
+      'reports a throwing %s callback separately and continues the batch',
+      async phase => {
+        const ref = React.createRef<Upload>();
+        const onError = jest.fn();
+        const onSuccess = jest.fn();
+        const error = new Error(phase);
+        const fail = () => {
+          throw error;
+        };
+        const report = jest.fn();
+        const original = Object.getOwnPropertyDescriptor(window, 'reportError');
+        Object.defineProperty(window, 'reportError', { configurable: true, value: report });
+        try {
+          const files = [new File(['a'], 'first.txt'), new File(['b'], 'second.txt')];
+          const { container } = render(
+            <Upload
+              multiple
+              ref={ref}
+              onError={onError}
+              onSuccess={onSuccess}
+              onStart={file => {
+                if (file === files[0] && phase === 'start') fail();
+              }}
+              onProgress={(_, file) => {
+                if (phase === 'progress') fail();
+                ref.current.abort(file);
+              }}
+              customRequest={({ file, onProgress, onSuccess: complete }) => {
+                if (file === files[0]) {
+                  onProgress({ percent: 0 });
+                  return { abort: jest.fn().mockImplementationOnce(fail) };
+                }
+                complete({});
+              }}
+            />,
+          );
+          fireEvent.change(container.querySelector('input'), { target: { files } });
+          await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+          expect(onSuccess.mock.calls[0][1]).toBe(files[1]);
+          expect(report).toHaveBeenCalledTimes(1);
+          expect(report).toHaveBeenCalledWith(error);
+          expect(onError).not.toHaveBeenCalled();
+        } finally {
+          if (original) Object.defineProperty(window, 'reportError', original);
+          else Reflect.deleteProperty(window, 'reportError');
+        }
+      },
+    );
+
+    it('reports a thrown request and continues the batch and retry', async () => {
+      const ref = React.createRef<Upload>();
+      const onError = jest.fn();
+      const error = new Error('unable to start');
+      const send = jest.fn().mockImplementationOnce(() => {
+        throw error;
+      });
+      const { container } = render(
+        <Upload multiple ref={ref} customRequest={send} onError={onError} />,
+      );
+
+      const files = [new File(['a'], 'first.txt'), new File(['b'], 'second.txt')];
+      fireEvent.change(container.querySelector('input'), { target: { files } });
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(error, undefined, files[0]);
+      expect(send.mock.calls[1][0].file).toBe(files[1]);
+
+      ref.current.retry(onError.mock.calls[0][2]);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    });
+
+    it('does not abort a synchronously completed upload on unmount', async () => {
+      const onSuccess = jest.fn();
+      const abort = jest.fn();
+      const { container, unmount } = render(
+        <Upload
+          onSuccess={onSuccess}
+          customRequest={({ onSuccess: complete }) => {
+            complete({});
+            return { abort };
+          }}
+        />,
+      );
+      fireEvent.change(container.querySelector('input'), {
+        target: { files: [new File(['data'], 'complete.txt')] },
+      });
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+      unmount();
+      expect(abort).not.toHaveBeenCalled();
     });
 
     it('retry should make new request', done => {

@@ -22,10 +22,18 @@ interface ParsedFileInfo {
   parsedFile: RcFile;
 }
 
+function reportException(error: unknown) {
+  if (typeof window.reportError === 'function') {
+    window.reportError(error);
+  } else {
+    console.error(error);
+  }
+}
+
 class AjaxUploader extends Component<UploadProps> {
   state = { uid: getUid() };
 
-  reqs: Record<string, any> = {};
+  reqs: Record<string, { abort: () => void }> = {};
 
   private fileInput: HTMLInputElement;
 
@@ -260,16 +268,45 @@ class AjaxUploader extends Component<UploadProps> {
     };
   };
 
-  post({ data, origin, action, parsedFile }: ParsedFileInfo) {
+  post(file: ParsedFileInfo) {
     if (!this._isMounted) {
       return;
     }
 
+    try {
+      this.startRequest(file);
+    } catch (error) {
+      // One file's callback or abort error must not interrupt the rest of the batch.
+      reportException(error);
+    }
+  }
+
+  private startRequest({ data, origin, action, parsedFile }: ParsedFileInfo) {
     const { onStart, customRequest, name, headers, withCredentials, method } = this.props;
 
     const { uid } = origin;
 
     const request = customRequest || defaultRequest;
+
+    // A progress callback can cancel the upload before the adapter returns its handle.
+    let cancelled = false;
+    const pending = {
+      abort: () => {
+        cancelled = true;
+      },
+    };
+    const isCurrent = () => this.reqs[uid] === pending;
+    let settled = false;
+    let notificationErrors: unknown[] | undefined = [];
+    const notify = (callback: () => void) => {
+      try {
+        callback();
+      } catch (error) {
+        // The adapter may handle this exception and still return a live request.
+        notificationErrors?.push(error);
+        throw error;
+      }
+    };
 
     const requestOption = {
       action,
@@ -280,29 +317,74 @@ class AjaxUploader extends Component<UploadProps> {
       withCredentials,
       method: method || 'post',
       onProgress: (e: UploadProgressEvent) => {
-        const { onProgress } = this.props;
-        onProgress?.(e, parsedFile);
+        if (isCurrent()) {
+          notify(() => this.props.onProgress?.(e, parsedFile));
+        }
       },
       onSuccess: (ret: any, xhr: XMLHttpRequest) => {
-        const { onSuccess } = this.props;
-        onSuccess?.(ret, parsedFile, xhr);
-
-        delete this.reqs[uid];
+        settled = true;
+        if (isCurrent()) {
+          delete this.reqs[uid];
+          this.props.onSuccess?.(ret, parsedFile, xhr);
+        }
       },
       onError: (err: UploadRequestError, ret: any) => {
-        const { onError } = this.props;
-        onError?.(err, ret, parsedFile);
-
-        delete this.reqs[uid];
+        settled = true;
+        if (isCurrent()) {
+          delete this.reqs[uid];
+          this.props.onError?.(err, ret, parsedFile);
+        }
       },
     };
 
-    onStart(origin);
-    this.reqs[uid] = request(requestOption, { defaultRequest });
+    let handle: ReturnType<typeof request>;
+    this.reqs[uid] = pending;
+    try {
+      notify(() => onStart(origin));
+      if (!isCurrent()) {
+        return;
+      }
+      handle = request(requestOption, { defaultRequest });
+    } catch (error) {
+      if (!isCurrent()) {
+        throw error;
+      }
+      if (notificationErrors.includes(error)) {
+        delete this.reqs[uid];
+        throw error;
+      }
+      requestOption.onError(error instanceof Error ? error : new Error(String(error)), undefined);
+      return;
+    } finally {
+      notificationErrors = undefined;
+    }
+    if (!settled && handle && handle.abort) {
+      pending.abort = () => {
+        try {
+          handle.abort();
+        } catch (error) {
+          if (!this._isMounted) {
+            reportException(error);
+            return;
+          }
+          // The transfer may still be running. Keep the handle available for another abort.
+          if (!settled) {
+            this.reqs[uid] ??= pending;
+          }
+          throw error;
+        }
+      };
+      if (cancelled) {
+        pending.abort();
+      }
+    }
   }
 
   retry = (originFile: RcFile) => {
     const { uid } = originFile;
+    if (this.reqs[uid]) {
+      return;
+    }
     this.processFile(originFile, [originFile])
       .then(fileInfo => {
         if (this.reqs[uid]) {
@@ -323,20 +405,12 @@ class AjaxUploader extends Component<UploadProps> {
 
   abort(file?: any) {
     const { reqs } = this;
-    if (file) {
-      const uid = file.uid ? file.uid : file;
-      if (reqs[uid] && reqs[uid].abort) {
-        reqs[uid].abort();
-      }
+    const uids = file ? [file.uid || file] : Object.keys(reqs);
+    uids.forEach(uid => {
+      const pending = reqs[uid];
       delete reqs[uid];
-    } else {
-      Object.keys(reqs).forEach(uid => {
-        if (reqs[uid] && reqs[uid].abort) {
-          reqs[uid].abort();
-        }
-        delete reqs[uid];
-      });
-    }
+      pending?.abort?.();
+    });
   }
 
   saveFileInput = (node: HTMLInputElement) => {
