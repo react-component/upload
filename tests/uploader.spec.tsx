@@ -1,5 +1,5 @@
 import { resetWarned } from '@rc-component/util';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import sinon from 'sinon';
 import { format } from 'util';
@@ -251,6 +251,50 @@ describe('uploader', () => {
       setTimeout(() => {
         requests[0].respond(400, {}, `error 400`);
       }, 100);
+    });
+
+    it('can retry after a custom request reports an error synchronously', async () => {
+      const ref = React.createRef<Upload>();
+      const onError = jest.fn();
+      const abort = jest.fn();
+      const { container } = render(
+        <Upload
+          ref={ref}
+          onError={onError}
+          customRequest={({ onError: fail }) => {
+            fail(new Error('upload failed'));
+            return { abort };
+          }}
+        />,
+      );
+      fireEvent.change(container.querySelector('input'), {
+        target: { files: [new File(['data'], 'retry.txt')] },
+      });
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+
+      ref.current.retry(onError.mock.calls[0][2]);
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(2));
+      expect(abort).not.toHaveBeenCalled();
+    });
+
+    it('does not abort a synchronously completed upload on unmount', async () => {
+      const onSuccess = jest.fn();
+      const abort = jest.fn();
+      const { container, unmount } = render(
+        <Upload
+          onSuccess={onSuccess}
+          customRequest={({ onSuccess: complete }) => {
+            complete({});
+            return { abort };
+          }}
+        />,
+      );
+      fireEvent.change(container.querySelector('input'), {
+        target: { files: [new File(['data'], 'complete.txt')] },
+      });
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+      unmount();
+      expect(abort).not.toHaveBeenCalled();
     });
 
     it('retry should make new request', done => {

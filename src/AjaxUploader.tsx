@@ -271,6 +271,12 @@ class AjaxUploader extends Component<UploadProps> {
 
     const request = customRequest || defaultRequest;
 
+    let finished = false;
+    const finish = () => {
+      finished = true;
+      delete this.reqs[uid];
+    };
+
     const requestOption = {
       action,
       filename: name,
@@ -284,21 +290,23 @@ class AjaxUploader extends Component<UploadProps> {
         onProgress?.(e, parsedFile);
       },
       onSuccess: (ret: any, xhr: XMLHttpRequest) => {
+        finish();
         const { onSuccess } = this.props;
         onSuccess?.(ret, parsedFile, xhr);
-
-        delete this.reqs[uid];
       },
       onError: (err: UploadRequestError, ret: any) => {
+        finish();
         const { onError } = this.props;
         onError?.(err, ret, parsedFile);
-
-        delete this.reqs[uid];
       },
     };
 
     onStart(origin);
-    this.reqs[uid] = request(requestOption, { defaultRequest });
+    const handle = request(requestOption, { defaultRequest });
+    // A custom request can complete before it returns its abort handle.
+    if (!finished) {
+      this.reqs[uid] = handle;
+    }
   }
 
   retry = (originFile: RcFile) => {
