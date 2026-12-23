@@ -260,11 +260,24 @@ class AjaxUploader extends Component<UploadProps> {
     };
   };
 
-  post({ data, origin, action, parsedFile }: ParsedFileInfo) {
+  post(file: ParsedFileInfo) {
     if (!this._isMounted) {
       return;
     }
 
+    try {
+      this.startRequest(file);
+    } catch (error) {
+      // One file's callback or abort error must not interrupt the rest of the batch.
+      if (typeof window.reportError === 'function') {
+        window.reportError(error);
+      } else {
+        console.error(error);
+      }
+    }
+  }
+
+  private startRequest({ data, origin, action, parsedFile }: ParsedFileInfo) {
     const { onStart, customRequest, name, headers, withCredentials, method } = this.props;
 
     const { uid } = origin;
@@ -279,6 +292,18 @@ class AjaxUploader extends Component<UploadProps> {
       },
     };
     const isCurrent = () => this.reqs[uid] === pending;
+    let starting = true;
+    const notify = (callback: () => void) => {
+      try {
+        callback();
+      } catch (error) {
+        // A synchronous notification failure is not an adapter failure.
+        if (starting && isCurrent()) {
+          delete this.reqs[uid];
+        }
+        throw error;
+      }
+    };
 
     const requestOption = {
       action,
@@ -290,7 +315,7 @@ class AjaxUploader extends Component<UploadProps> {
       method: method || 'post',
       onProgress: (e: UploadProgressEvent) => {
         if (isCurrent()) {
-          this.props.onProgress?.(e, parsedFile);
+          notify(() => this.props.onProgress?.(e, parsedFile));
         }
       },
       onSuccess: (ret: any, xhr: XMLHttpRequest) => {
@@ -310,21 +335,19 @@ class AjaxUploader extends Component<UploadProps> {
     let handle: ReturnType<typeof request>;
     this.reqs[uid] = pending;
     try {
-      onStart(origin);
+      notify(() => onStart(origin));
       if (!isCurrent()) {
         return;
       }
       handle = request(requestOption, { defaultRequest });
     } catch (error) {
-      if (cancelled) {
-        return;
-      }
       if (!isCurrent()) {
-        // Do not turn an exception in a completion callback into a second result.
         throw error;
       }
       requestOption.onError(error instanceof Error ? error : new Error(String(error)), undefined);
       return;
+    } finally {
+      starting = false;
     }
     if (handle && handle.abort) {
       if (cancelled) {

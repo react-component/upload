@@ -352,6 +352,56 @@ describe('uploader', () => {
       await waitFor(() => expect(abort).toHaveBeenCalledTimes(1));
     });
 
+    it.each(['start', 'progress', 'abort'])(
+      'reports a throwing %s callback separately and continues the batch',
+      async phase => {
+        const ref = React.createRef<Upload>();
+        const onError = jest.fn();
+        const onSuccess = jest.fn();
+        const error = new Error(phase);
+        const fail = () => {
+          throw error;
+        };
+        const report = jest.fn();
+        const original = Object.getOwnPropertyDescriptor(window, 'reportError');
+        Object.defineProperty(window, 'reportError', { configurable: true, value: report });
+        try {
+          const files = [new File(['a'], 'first.txt'), new File(['b'], 'second.txt')];
+          const { container } = render(
+            <Upload
+              multiple
+              ref={ref}
+              onError={onError}
+              onSuccess={onSuccess}
+              onStart={file => {
+                if (file === files[0] && phase === 'start') fail();
+              }}
+              onProgress={(_, file) => {
+                if (phase === 'progress') fail();
+                ref.current.abort(file);
+              }}
+              customRequest={({ file, onProgress, onSuccess: complete }) => {
+                if (file === files[0]) {
+                  onProgress({ percent: 0 });
+                  return { abort: fail };
+                }
+                complete({});
+              }}
+            />,
+          );
+          fireEvent.change(container.querySelector('input'), { target: { files } });
+          await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+          expect(onSuccess.mock.calls[0][1]).toBe(files[1]);
+          expect(report).toHaveBeenCalledTimes(1);
+          expect(report).toHaveBeenCalledWith(error);
+          expect(onError).not.toHaveBeenCalled();
+        } finally {
+          if (original) Object.defineProperty(window, 'reportError', original);
+          else Reflect.deleteProperty(window, 'reportError');
+        }
+      },
+    );
+
     it('reports a thrown request and continues the batch and retry', async () => {
       const ref = React.createRef<Upload>();
       const onError = jest.fn();
