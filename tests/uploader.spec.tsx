@@ -966,6 +966,16 @@ describe('uploader', () => {
     );
 
     test(
+      'ignores blank accept tokens for files without a MIME type',
+      '.png, ,',
+      [
+        { name: 'image.png', type: '' },
+        { name: 'other.bin', type: '' },
+      ],
+      1,
+    );
+
+    test(
       'matches MIME accept tokens without case sensitivity',
       'IMAGE/PNG, TeXt/*',
       [
