@@ -180,6 +180,10 @@ class AjaxUploader extends Component<UploadProps> {
 
     // Batch upload files
     Promise.all(postFiles).then(fileList => {
+      if (!this._isMounted) {
+        return;
+      }
+
       const { onBatchStart } = this.props;
 
       onBatchStart?.(fileList.map(({ origin, parsedFile }) => ({ file: origin, parsedFile })));
