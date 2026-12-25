@@ -965,15 +965,20 @@ describe('uploader', () => {
       3,
     );
 
-    test(
-      'ignores blank accept tokens for files without a MIME type',
-      '.png, ,',
-      [
+    it('ignores blank accept tokens for files without a MIME type', async () => {
+      const onStart = jest.fn();
+      uploader = render(<Upload {...props} accept=".png, ," onStart={onStart} />);
+      const input = uploader.container.querySelector('input')!;
+      const files = [
         { name: 'image.png', type: '' },
         { name: 'other.bin', type: '' },
-      ],
-      1,
-    );
+      ];
+      fireEvent.change(input, { target: { files } });
+
+      await sleep(100);
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ name: 'image.png' }));
+    });
 
     test(
       'matches MIME accept tokens without case sensitivity',
