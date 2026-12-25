@@ -12,6 +12,10 @@ export default (file: RcFile, acceptedFiles: string | string[]) => {
 
     return acceptedFilesArray.some(type => {
       const validType = type.trim();
+      if (!validType) {
+        return false;
+      }
+
       const lowerValidType = validType.toLowerCase();
       // This is something like */*,*  allow all files
       if (/^\*(\/\*)?$/.test(validType)) {
