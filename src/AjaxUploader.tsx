@@ -246,7 +246,8 @@ class AjaxUploader extends Component<UploadProps> {
     if (parsedData instanceof File) {
       parsedFile = parsedData;
     } else {
-      parsedFile = new File([parsedData], file.name, { type: file.type });
+      const type = parsedData instanceof Blob && parsedData.type ? parsedData.type : file.type;
+      parsedFile = new File([parsedData], file.name, { type });
     }
 
     const mergedParsedFile: RcFile = parsedFile as RcFile;
