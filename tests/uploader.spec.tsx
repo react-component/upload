@@ -1,5 +1,5 @@
 import { resetWarned } from '@rc-component/util';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import sinon from 'sinon';
 import { format } from 'util';
@@ -17,7 +17,10 @@ const makeFileSystemEntry = item => {
   const ret = {
     isDirectory,
     isFile: !isDirectory,
-    file: handle => {
+    file: (handle, onError) => {
+      if (item.error) {
+        return onError?.(new Error('read file error'));
+      }
       handle(new Item(item.name));
     },
     createReader: () => {
@@ -643,6 +646,23 @@ describe('uploader', () => {
 
     beforeEach(() => {
       uploader = render(<Upload {...props} />);
+    });
+
+    it('continues reading a directory after a file read error', async () => {
+      const beforeUpload = jest.fn(() => false);
+      uploader.rerender(<Upload {...props} beforeUpload={beforeUpload} />);
+      const directory = {
+        name: 'folder',
+        children: [{ name: 'broken.png', error: true }, { name: 'valid.png' }],
+      };
+
+      fireEvent.drop(uploader.container.querySelector('input'), {
+        dataTransfer: { items: [makeDataTransferItem(directory)] },
+      });
+
+      await waitFor(() => expect(beforeUpload).toHaveBeenCalledTimes(1));
+      const validFile = expect.objectContaining({ name: 'valid.png' });
+      expect(beforeUpload).toHaveBeenCalledWith(validFile, [validFile]);
     });
 
     it('beforeUpload should run after all children files are parsed', done => {
