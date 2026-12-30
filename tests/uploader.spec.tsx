@@ -1417,6 +1417,52 @@ describe('uploader', () => {
     expect(container.querySelector('span')!).not.toHaveAttribute('role', 'button');
   });
 
+  it('opens the current input from an external button without a wrapper click', () => {
+    const upload = React.createRef<Upload>();
+    const onClick = jest.fn();
+    const beforeUpload = jest.fn(() => false);
+    const { container } = render(
+      <>
+        <Upload
+          ref={upload}
+          openFileDialogOnClick={false}
+          onClick={onClick}
+          beforeUpload={beforeUpload}
+        />
+        <button type="button" onClick={() => upload.current.openFileDialog()}>
+          Browse
+        </button>
+      </>,
+    );
+
+    const input = container.querySelector('input');
+    const open = jest.spyOn(input, 'click');
+    fireEvent.click(container.querySelector('span'));
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(container.querySelector('button'));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { files: [new File(['a'], 'a.txt')] } });
+    const replacement = container.querySelector('input');
+    expect(replacement).not.toBe(input);
+    const reopened = jest.spyOn(replacement, 'click');
+    fireEvent.click(container.querySelector('button'));
+    expect(reopened).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open a disabled or unmounted uploader', () => {
+    const ref = React.createRef<Upload>();
+    const { container, unmount } = render(<Upload ref={ref} disabled />);
+    const upload = ref.current;
+    const click = jest.spyOn(container.querySelector('input'), 'click');
+    upload.openFileDialog();
+    expect(click).not.toHaveBeenCalled();
+    unmount();
+    expect(() => upload.openFileDialog()).not.toThrow();
+  });
+
   it("Should not be focusable and doesn't have role=button with openFileDialogOnClick=false", () => {
     const { container } = render(<Upload openFileDialogOnClick={false} />);
 

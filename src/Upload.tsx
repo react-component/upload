@@ -26,6 +26,10 @@ class Upload extends Component<UploadProps> {
 
   private uploader: AjaxUpload;
 
+  openFileDialog() {
+    this.uploader?.openFileDialog();
+  }
+
   abort(file: RcFile) {
     this.uploader.abort(file);
   }
