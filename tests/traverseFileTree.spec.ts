@@ -28,3 +28,30 @@ it('traverses a directory larger than the argument limit in batches', async () =
   expect(files).toEqual([last]);
   expect(reads).toBe(1502);
 });
+
+it('preserves breadth-first file order across sibling directories and batches', async () => {
+  const file = (name: string) => ({
+    isFile: true,
+    file: (done: (value: File) => void) => done(new File([], name)),
+  });
+  const directory = (...batches: unknown[][]) => ({
+    isDirectory: true,
+    createReader() {
+      let index = 0;
+      return {
+        readEntries(done: (items: unknown[]) => void) {
+          done(batches[index++] ?? []);
+        },
+      };
+    },
+  });
+
+  const first = directory([file('a'), directory([file('nested')])], [file('b')]);
+  const second = directory([file('c')]);
+  const items = [first, file('root'), second].map(item => ({
+    webkitGetAsEntry: () => item,
+  })) as unknown as Parameters<typeof traverseFileTree>[0];
+
+  const files = await traverseFileTree(items, () => true);
+  expect(files.map(item => item.name)).toEqual(['root', 'a', 'b', 'c', 'nested']);
+});
