@@ -1417,6 +1417,24 @@ describe('uploader', () => {
     expect(container.querySelector('span')!).not.toHaveAttribute('role', 'button');
   });
 
+  it('opens the picker once per wrapper click or Enter press and forwards the event', () => {
+    const onClick = jest.fn();
+    const { container } = render(<Upload onClick={onClick} />);
+    const input = container.querySelector('input');
+    const click = jest.spyOn(input, 'click');
+    const wrapper = container.querySelector('span');
+
+    fireEvent.click(wrapper);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick.mock.calls[0][0].type).toBe('click');
+
+    fireEvent.keyDown(wrapper, { key: 'Enter' });
+    expect(click).toHaveBeenCalledTimes(2);
+    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(onClick.mock.calls[1][0].type).toBe('keydown');
+  });
+
   it('opens the current input from an external button without a wrapper click', () => {
     const upload = React.createRef<Upload>();
     const onClick = jest.fn();
