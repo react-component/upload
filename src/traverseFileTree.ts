@@ -18,7 +18,6 @@ const traverseFileTree = async (files: InternalDataTransferItem[], isAccepted) =
 
   async function readDirectory(directory: InternalDataTransferItem) {
     const dirReader = directory.createReader();
-    const entries = [];
 
     while (true) {
       const results = await new Promise<InternalDataTransferItem[]>((resolve) => {
@@ -31,10 +30,10 @@ const traverseFileTree = async (files: InternalDataTransferItem[], isAccepted) =
       }
 
       for (let i = 0; i < n; i++) {
-        entries.push(results[i]);
+        // Avoid passing the entire directory as arguments to push.
+        progressFileList.push(results[i]);
       }
     }
-    return entries;
   }
 
   async function readFile(item: InternalDataTransferItem) {
@@ -77,8 +76,7 @@ const traverseFileTree = async (files: InternalDataTransferItem[], isAccepted) =
         flattenFileList.push(file);
       }
     } else if (item.isDirectory) {
-      const entries = await readDirectory(item);
-      progressFileList.push(...entries);
+      await readDirectory(item);
     }
   };
 
