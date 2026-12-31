@@ -1280,6 +1280,31 @@ describe('uploader', () => {
       return onBatchStart;
     }
 
+    it('does not announce a pending batch after unmount', async () => {
+      let resume: (result: boolean) => void;
+      const pending = new Promise<boolean>(resolve => {
+        resume = resolve;
+      });
+      const beforeUpload = jest.fn(() => pending);
+      const onBatchStart = jest.fn();
+      const customRequest = jest.fn();
+      const { container, unmount } = render(
+        <Upload
+          beforeUpload={beforeUpload}
+          onBatchStart={onBatchStart}
+          customRequest={customRequest}
+        />,
+      );
+      fireEvent.change(container.querySelector('input')!, { target: { files } });
+      expect(beforeUpload).toHaveBeenCalledTimes(files.length);
+      unmount();
+      resume!(true);
+      await sleep(0);
+
+      expect(onBatchStart).not.toHaveBeenCalled();
+      expect(customRequest).not.toHaveBeenCalled();
+    });
+
     it('trigger without pending', async () => {
       const onBatchStart = await testWrapper();
       expect(onBatchStart).toHaveBeenCalledWith(batchEventFiles);
