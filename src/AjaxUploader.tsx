@@ -103,9 +103,12 @@ class AjaxUploader extends Component<UploadProps> {
     const items: DataTransferItem[] = [...(dataTransfer.items || [])];
     let files: File[] = [...(dataTransfer.files || [])];
 
-    if (files.length > 0 || items.some(item => item.kind === 'file')) {
-      existFileCallback?.();
+    const hasFiles = files.length > 0 || items.some(item => item.kind === 'file');
+    if (!hasFiles) {
+      return;
     }
+
+    existFileCallback?.();
 
     if (directory) {
       files = await traverseFileTree(Array.prototype.slice.call(items), this.filterFile);
