@@ -1435,6 +1435,76 @@ describe('uploader', () => {
     expect(onClick.mock.calls[1][0].type).toBe('keydown');
   });
 
+  it.each(['Enter', ' '])('opens the picker once and prevents default for %p', key => {
+    const onClick = jest.fn();
+    const { container } = render(<Upload onClick={onClick} />);
+    const click = jest.spyOn(container.querySelector('input'), 'click');
+
+    const allowed = fireEvent.keyDown(container.querySelector('span'), { key });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(allowed).toBe(false);
+  });
+
+  it.each(['Enter', ' '])('preserves native button activation for %p by default', key => {
+    const onKeyDown = jest.fn();
+    const onButtonClick = jest.fn();
+    const onClick = jest.fn();
+    const { container } = render(
+      <div onKeyDown={onKeyDown}>
+        <Upload onClick={onClick}>
+          <button type="button" onClick={onButtonClick}>
+            Upload
+          </button>
+        </Upload>
+      </div>,
+    );
+    const button = container.querySelector('button');
+    const click = jest.spyOn(container.querySelector('input'), 'click');
+
+    expect(fireEvent.keyDown(button, { key })).toBe(true);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+
+    // jsdom does not synthesize a button click from keyboard events.
+    fireEvent.click(button);
+    expect(onButtonClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['Enter', ' '])('leaves %p activation to the child control', key => {
+    const { container } = render(
+      <Upload hasControlInside>
+        <button type="button">Upload</button>
+      </Upload>,
+    );
+    const button = container.querySelector('button');
+    const click = jest.spyOn(container.querySelector('input'), 'click');
+
+    expect(fireEvent.keyDown(button, { key })).toBe(true);
+    expect(click).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{ disabled: true }, { openFileDialogOnClick: false }])(
+    'ignores wrapper key presses with %p',
+    props => {
+      const onClick = jest.fn();
+      const { container } = render(<Upload {...props} onClick={onClick} />);
+      const wrapper = container.querySelector('span');
+      const click = jest.spyOn(container.querySelector('input'), 'click');
+
+      expect(fireEvent.keyDown(wrapper, { key: 'Enter' })).toBe(true);
+      expect(fireEvent.keyDown(wrapper, { key: ' ' })).toBe(true);
+      expect(click).not.toHaveBeenCalled();
+      expect(onClick).not.toHaveBeenCalled();
+    },
+  );
+
   it('opens the current input from an external button without a wrapper click', () => {
     const upload = React.createRef<Upload>();
     const onClick = jest.fn();
