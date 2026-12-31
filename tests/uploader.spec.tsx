@@ -459,6 +459,52 @@ describe('uploader', () => {
       requests[0].respond(200, {}, `["","${files[0].name}"]`);
     });
 
+    it('should not paste to upload when disabled', async () => {
+      const mockStart = jest.fn();
+      handlers.onStart = mockStart;
+
+      const { rerender } = render(<Upload {...props} pastable disabled />);
+      const files = [new File([''], 'disabled.png', { type: 'image/png' })];
+      Object.defineProperty(files, 'item', {
+        value: (i: number) => files[i],
+      });
+
+      const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(pasteEvent, 'clipboardData', {
+        value: { files },
+      });
+      document.dispatchEvent(pasteEvent);
+
+      await sleep(100);
+      expect(mockStart).not.toHaveBeenCalled();
+      expect(pasteEvent.defaultPrevented).toBe(false);
+
+      // Re-enabling should restore paste upload
+      rerender(<Upload {...props} pastable disabled={false} />);
+      const enabledPasteEvent = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(enabledPasteEvent, 'clipboardData', {
+        value: { files },
+      });
+      document.dispatchEvent(enabledPasteEvent);
+
+      await sleep(100);
+      expect(mockStart).toHaveBeenCalledTimes(1);
+      expect(enabledPasteEvent.defaultPrevented).toBe(true);
+
+      // Disabling again should stop paste upload
+      mockStart.mockClear();
+      rerender(<Upload {...props} pastable disabled />);
+      const disabledAgainEvent = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(disabledAgainEvent, 'clipboardData', {
+        value: { files },
+      });
+      document.dispatchEvent(disabledAgainEvent);
+
+      await sleep(100);
+      expect(mockStart).not.toHaveBeenCalled();
+      expect(disabledAgainEvent.defaultPrevented).toBe(false);
+    });
+
     it('paste unaccepted type files to upload will not trigger onStart', () => {
       const input = uploader.container.querySelector('input')!;
       const files = [

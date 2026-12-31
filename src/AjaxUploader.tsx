@@ -122,9 +122,9 @@ class AjaxUploader extends Component<UploadProps> {
   };
 
   onFilePaste = async (e: ClipboardEvent) => {
-    const { pastable } = this.props;
+    const { pastable, disabled } = this.props;
 
-    if (!pastable) {
+    if (!pastable || disabled) {
       return;
     }
 
@@ -153,9 +153,9 @@ class AjaxUploader extends Component<UploadProps> {
   componentDidMount() {
     this._isMounted = true;
 
-    const { pastable } = this.props;
+    const { pastable, disabled } = this.props;
 
-    if (pastable) {
+    if (pastable && !disabled) {
       document.addEventListener('paste', this.onFilePaste);
     }
   }
@@ -167,11 +167,13 @@ class AjaxUploader extends Component<UploadProps> {
   }
 
   componentDidUpdate(prevProps: UploadProps) {
-    const { pastable } = this.props;
+    const { pastable, disabled } = this.props;
+    const isPastable = pastable && !disabled;
+    const wasPastable = prevProps.pastable && !prevProps.disabled;
 
-    if (pastable && !prevProps.pastable) {
+    if (isPastable && !wasPastable) {
       document.addEventListener('paste', this.onFilePaste);
-    } else if (!pastable && prevProps.pastable) {
+    } else if (!isPastable && wasPastable) {
       document.removeEventListener('paste', this.onFilePaste);
     }
   }
