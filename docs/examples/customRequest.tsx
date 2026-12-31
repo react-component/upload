@@ -43,8 +43,10 @@ const uploadProps = {
     }
     formData.append(filename, file);
 
+    const controller = new AbortController();
     axios
       .post(action, formData, {
+        signal: controller.signal,
         withCredentials,
         headers,
         onUploadProgress: ({ total, loaded }) => {
@@ -58,7 +60,7 @@ const uploadProps = {
 
     return {
       abort() {
-        console.log('upload progress is aborted.');
+        controller.abort();
       },
     };
   },
