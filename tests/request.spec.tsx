@@ -71,6 +71,16 @@ describe('request', () => {
     });
   });
 
+  it('respects a lowercase opt-out for X-Requested-With', () => {
+    request({ ...option, headers: { 'x-requested-with': null } });
+    expect(requests[0].requestHeaders).toEqual({});
+  });
+
+  it('sends a custom X-Requested-With value only once', () => {
+    request({ ...option, headers: { 'X-Requested-With': 'custom' } });
+    expect(requests[0].requestHeaders).toEqual({ 'X-Requested-With': 'custom' });
+  });
+
   it('can empty X-Requested-With', () => {
     option.headers['X-Requested-With'] = null;
     request(option);

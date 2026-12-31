@@ -7,13 +7,14 @@ export default (file: RcFile, acceptedFiles: string | string[]) => {
       ? acceptedFiles
       : acceptedFiles.split(',');
     const fileName = file.name || '';
-    const mimeType = file.type || '';
+    const mimeType = (file.type || '').toLowerCase();
     const baseMimeType = mimeType.replace(/\/.*$/, '');
 
     return acceptedFilesArray.some(type => {
       const validType = type.trim();
+      const lowerValidType = validType.toLowerCase();
       // This is something like */*,*  allow all files
-      if (/^\*(\/\*)?$/.test(type)) {
+      if (/^\*(\/\*)?$/.test(validType)) {
         return true;
       }
 
@@ -32,11 +33,11 @@ export default (file: RcFile, acceptedFiles: string | string[]) => {
 
       // This is something like a image/* mime type
       if (/\/\*$/.test(validType)) {
-        return baseMimeType === validType.replace(/\/.*$/, '');
+        return baseMimeType === lowerValidType.replace(/\/.*$/, '');
       }
 
       // Full match
-      if (mimeType === validType) {
+      if (mimeType === lowerValidType) {
         return true;
       }
 

@@ -966,6 +966,24 @@ describe('uploader', () => {
     );
 
     test(
+      'matches MIME accept tokens without case sensitivity',
+      'IMAGE/PNG, TeXt/*',
+      [
+        { name: 'image.png', type: 'image/png' },
+        { name: 'note.txt', type: 'text/plain' },
+        { name: 'other.pdf', type: 'application/pdf' },
+      ],
+      2,
+    );
+
+    test(
+      'trims an all-files wildcard in a comma-separated accept list',
+      '.png, */* ',
+      [{ name: 'note.txt', type: 'text/plain' }],
+      1,
+    );
+
+    test(
       'support .png',
       '.png',
       [
@@ -1378,7 +1396,7 @@ describe('uploader', () => {
     expect(container.querySelector('.bamboo-input')).toBeTruthy();
 
     expect(container.querySelector('.bamboo-input')).toHaveStyle({
-      color: 'red',
+      color: 'rgb(255, 0, 0)',
     });
     expect(container.querySelector('input')).toHaveStyle({
       display: 'none',
@@ -1392,21 +1410,6 @@ describe('uploader', () => {
     expect(container.querySelector('span')).toHaveAttribute('role', 'button');
   });
 
-  it.each(['Enter', ' '])('Should open the file dialog with the %p key', key => {
-    const { container } = render(<Upload />);
-    const input = container.querySelector('input')!;
-    const clickSpy = jest.spyOn(input, 'click').mockImplementation(() => {});
-    const preventDefaultSpy = jest.spyOn(Event.prototype, 'preventDefault');
-
-    fireEvent.keyDown(container.querySelector('span')!, { key });
-
-    expect(clickSpy).toHaveBeenCalledTimes(1);
-    expect(preventDefaultSpy).toHaveBeenCalledTimes(1);
-
-    clickSpy.mockRestore();
-    preventDefaultSpy.mockRestore();
-  });
-
   it("Should not be focusable and doesn't have role=button with hasControlInside=true", () => {
     const { container } = render(<Upload hasControlInside />);
 
@@ -1414,23 +1417,110 @@ describe('uploader', () => {
     expect(container.querySelector('span')!).not.toHaveAttribute('role', 'button');
   });
 
-  it.each(['Enter', ' '])('Should leave %p activation to the child control', key => {
+  it('opens the picker once per wrapper click or Enter press and forwards the event', () => {
+    const onClick = jest.fn();
+    const { container } = render(<Upload onClick={onClick} />);
+    const input = container.querySelector('input');
+    const click = jest.spyOn(input, 'click');
+    const wrapper = container.querySelector('span');
+
+    fireEvent.click(wrapper);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick.mock.calls[0][0].type).toBe('click');
+
+    fireEvent.keyDown(wrapper, { key: 'Enter' });
+    expect(click).toHaveBeenCalledTimes(2);
+    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(onClick.mock.calls[1][0].type).toBe('keydown');
+  });
+
+  it.each(['Enter', ' '])('opens the picker once and prevents default for %p', key => {
+    const onClick = jest.fn();
+    const { container } = render(<Upload onClick={onClick} />);
+    const click = jest.spyOn(container.querySelector('input'), 'click');
+
+    const allowed = fireEvent.keyDown(container.querySelector('span'), { key });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(allowed).toBe(false);
+  });
+
+  it.each(['Enter', ' '])('leaves %p activation to the child control', key => {
     const { container } = render(
       <Upload hasControlInside>
         <button type="button">Upload</button>
       </Upload>,
     );
-    const input = container.querySelector('input')!;
-    const button = container.querySelector('button')!;
-    const clickSpy = jest.spyOn(input, 'click').mockImplementation(() => {});
+    const button = container.querySelector('button');
+    const click = jest.spyOn(container.querySelector('input'), 'click');
 
     expect(fireEvent.keyDown(button, { key })).toBe(true);
-    expect(clickSpy).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
 
     fireEvent.click(button);
-    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
 
-    clickSpy.mockRestore();
+  it.each([{ disabled: true }, { openFileDialogOnClick: false }])(
+    'ignores wrapper key presses with %p',
+    props => {
+      const onClick = jest.fn();
+      const { container } = render(<Upload {...props} onClick={onClick} />);
+      const wrapper = container.querySelector('span');
+      const click = jest.spyOn(container.querySelector('input'), 'click');
+
+      expect(fireEvent.keyDown(wrapper, { key: 'Enter' })).toBe(true);
+      expect(fireEvent.keyDown(wrapper, { key: ' ' })).toBe(true);
+      expect(click).not.toHaveBeenCalled();
+      expect(onClick).not.toHaveBeenCalled();
+    },
+  );
+
+  it('opens the current input from an external button without a wrapper click', () => {
+    const upload = React.createRef<Upload>();
+    const onClick = jest.fn();
+    const beforeUpload = jest.fn(() => false);
+    const { container } = render(
+      <>
+        <Upload
+          ref={upload}
+          openFileDialogOnClick={false}
+          onClick={onClick}
+          beforeUpload={beforeUpload}
+        />
+        <button type="button" onClick={() => upload.current.openFileDialog()}>
+          Browse
+        </button>
+      </>,
+    );
+
+    const input = container.querySelector('input');
+    const open = jest.spyOn(input, 'click');
+    fireEvent.click(container.querySelector('span'));
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(container.querySelector('button'));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { files: [new File(['a'], 'a.txt')] } });
+    const replacement = container.querySelector('input');
+    expect(replacement).not.toBe(input);
+    const reopened = jest.spyOn(replacement, 'click');
+    fireEvent.click(container.querySelector('button'));
+    expect(reopened).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open a disabled or unmounted uploader', () => {
+    const ref = React.createRef<Upload>();
+    const { container, unmount } = render(<Upload ref={ref} disabled />);
+    const upload = ref.current;
+    const click = jest.spyOn(container.querySelector('input'), 'click');
+    upload.openFileDialog();
+    expect(click).not.toHaveBeenCalled();
+    unmount();
+    expect(() => upload.openFileDialog()).not.toThrow();
   });
 
   it("Should not be focusable and doesn't have role=button with openFileDialogOnClick=false", () => {

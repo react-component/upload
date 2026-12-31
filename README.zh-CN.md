@@ -99,8 +99,11 @@ npm start
 
 | 名称    | 类型                     | 说明                 |
 | ------- | ------------------------ | -------------------- |
+| `openFileDialog` | `() => void` | 打开原生文件选择框。 |
 | `abort` | `(file: RcFile) => void` | 中止进行中的上传。   |
 | `retry` | `(file: RcFile) => void` | 重试特定文件的上传。 |
+
+在外部按钮的点击回调中直接调用 `uploadRef.current?.openFileDialog()`，拖放区域可以设置 `openFileDialogOnClick={false}`。选择框沿用当前文件输入框的设置，组件禁用时不会打开，也不会触发外层的 `onClick`。参见[拖放示例](docs/examples/drag.tsx)。
 
 ## 本地开发
 
