@@ -1,5 +1,5 @@
 import { resetWarned } from '@rc-component/util';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import sinon from 'sinon';
 import { format } from 'util';
@@ -1347,6 +1347,39 @@ describe('uploader', () => {
       expect(data).toHaveBeenCalledTimes(2);
       expect(onBatchStart).toHaveBeenCalledWith(batchEventFiles);
     });
+  });
+
+  it.each([
+    ['typed Blob', new Blob(['converted'], { type: 'image/webp' }), 'image/webp', 'photo.png'],
+    ['untyped Blob', new Blob(['converted']), 'image/png', 'photo.png'],
+    [
+      'File',
+      new File(['converted'], 'converted.webp', { type: 'image/webp' }),
+      'image/webp',
+      'converted.webp',
+    ],
+    ['string', 'converted', 'image/png', 'photo.png'],
+  ])('preserves the MIME type of a transformed %s', async (_, transformed, type, name) => {
+    const file = new File(['original'], 'photo.png', { type: 'image/png' });
+    const onBatchStart = jest.fn();
+    const { container } = render(
+      <Upload
+        action="/upload"
+        beforeUpload={() => Promise.resolve(transformed)}
+        onBatchStart={onBatchStart}
+      />,
+    );
+
+    fireEvent.change(container.querySelector('input')!, { target: { files: [file] } });
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    const uploadedFile = requests[0].requestBody.get('file');
+    const [{ parsedFile }] = onBatchStart.mock.calls[0][0];
+    expect(uploadedFile.type).toBe(type);
+    expect(uploadedFile.name).toBe(name);
+    expect(uploadedFile.size).toBe(9);
+    expect(parsedFile.uid).toBe((file as any).uid);
+    expect(parsedFile.type).toBe(type);
   });
 
   it('dynamic change action in beforeUpload should work', async () => {
