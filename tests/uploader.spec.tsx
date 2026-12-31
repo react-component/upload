@@ -1446,6 +1446,34 @@ describe('uploader', () => {
     expect(allowed).toBe(false);
   });
 
+  it.each(['Enter', ' '])('preserves native button activation for %p by default', key => {
+    const onKeyDown = jest.fn();
+    const onButtonClick = jest.fn();
+    const onClick = jest.fn();
+    const { container } = render(
+      <div onKeyDown={onKeyDown}>
+        <Upload onClick={onClick}>
+          <button type="button" onClick={onButtonClick}>
+            Upload
+          </button>
+        </Upload>
+      </div>,
+    );
+    const button = container.querySelector('button');
+    const click = jest.spyOn(container.querySelector('input'), 'click');
+
+    expect(fireEvent.keyDown(button, { key })).toBe(true);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+
+    // jsdom does not synthesize a button click from keyboard events.
+    fireEvent.click(button);
+    expect(onButtonClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['Enter', ' '])('leaves %p activation to the child control', key => {
     const { container } = render(
       <Upload hasControlInside>
