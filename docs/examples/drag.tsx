@@ -1,5 +1,6 @@
 /* eslint no-console:0 */
 import Upload from '@rc-component/upload';
+import { useRef } from 'react';
 
 const props = {
   action: '/upload.do',
@@ -21,10 +22,11 @@ const props = {
     console.log('onError', err);
   },
   style: { display: 'inline-block', width: 200, height: 200, background: '#eee' },
-  // openFileDialogOnClick: false
+  openFileDialogOnClick: false,
 };
 
 const Test = () => {
+  const upload = useRef<Upload>(null);
   return (
     <div
       style={{
@@ -32,9 +34,12 @@ const Test = () => {
       }}
     >
       <div>
-        <Upload {...props}>
-          <a>开始上传</a>
+        <Upload {...props} ref={upload}>
+          拖放 PNG 文件到这里
         </Upload>
+        <button type="button" onClick={() => upload.current?.openFileDialog()}>
+          选择文件
+        </button>
       </div>
     </div>
   );

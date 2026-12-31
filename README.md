@@ -99,8 +99,11 @@ Then open `http://localhost:8000`.
 
 | Name    | Type                     | Description                          |
 | ------- | ------------------------ | ------------------------------------ |
+| `openFileDialog` | `() => void` | Open the native file picker. |
 | `abort` | `(file: RcFile) => void` | Abort an active upload.              |
 | `retry` | `(file: RcFile) => void` | Retry an upload for a specific file. |
+
+Call `uploadRef.current?.openFileDialog()` directly from an external button click. The drop area can keep `openFileDialogOnClick={false}`. The picker uses the current input and its selection settings, skips disabled uploads, and does not fire the wrapper’s `onClick`. See the [drag example](docs/examples/drag.tsx).
 
 ## Development
 

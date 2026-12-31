@@ -65,6 +65,12 @@ class AjaxUploader extends Component<UploadProps> {
     this.reset();
   };
 
+  openFileDialog() {
+    if (!this.props.disabled) {
+      this.fileInput?.click();
+    }
+  }
+
   onClick = (event: React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLDivElement>) => {
     const el = this.fileInput;
     if (!el) {
@@ -79,7 +85,7 @@ class AjaxUploader extends Component<UploadProps> {
       parent.focus();
       target.blur();
     }
-    el.click();
+    this.openFileDialog();
     if (onClick) {
       onClick(event);
     }
