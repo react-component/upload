@@ -70,12 +70,14 @@ const makeFileSystemEntryAsync = item => {
 
 const makeDataTransferItem = item => {
   return {
+    kind: 'file',
     webkitGetAsEntry: () => makeFileSystemEntry(item),
   };
 };
 
 const makeDataTransferItemAsync = item => {
   return {
+    kind: 'file',
     webkitGetAsEntry: () => makeFileSystemEntryAsync(item),
   };
 };
@@ -585,6 +587,21 @@ describe('uploader', () => {
 
       expect(preventDefaultSpy).toHaveBeenCalledTimes(1);
       preventDefaultSpy.mockRestore();
+    });
+
+    it.each(['paste', 'drop'])('should not start a batch for a text-only %s', async event => {
+      const onBatchStart = jest.fn();
+      const { container } = render(<Upload {...props} pastable onBatchStart={onBatchStart} />);
+      const transfer = { items: [{ kind: 'string' }], files: [] };
+
+      if (event === 'paste') {
+        fireEvent.paste(document, { clipboardData: transfer });
+      } else {
+        fireEvent.drop(container.querySelector('input')!, { dataTransfer: transfer });
+      }
+
+      await sleep(0);
+      expect(onBatchStart).not.toHaveBeenCalled();
     });
 
     it('should not call preventDefault when paste contains no files', () => {
